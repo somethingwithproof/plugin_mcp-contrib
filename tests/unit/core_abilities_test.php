@@ -350,13 +350,13 @@ it('list sites supports pagination filtering and realm enforcement', function ()
 			expect($lastQuery['sql'])->toContain("s.country = 'US' AND s.city = 'Seattle'");
 
 			// Invalid filter field rejected
-			expect(static function (): void {
+			expect(function (): void {
 				$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-sites', (object) ['filter' => 'secret = "x"'], $this->audit);
 			})->toThrow(AbilitiesError::class);
 		});
 
 it('list sites denied without realm', function () {
-			expect(static function (): void {
+			expect(function (): void {
 				$this->registry->execute(wm_test_core_abilities_test_principal(8), 'cacti-list-sites', new stdClass(), $this->audit);
 			})->toThrow(AbilitiesError::class);
 		});
@@ -393,7 +393,7 @@ it('list pollers strictly excludes database and tls secrets', function () {
 			expect(end($GLOBALS['mcp_unit_state']['queries'])['sql'])->toContain('p.status = 6');
 
 			// Filtering by credential column must be rejected
-			expect(static function (): void {
+			expect(function (): void {
 				$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-pollers', (object) ['filter' => 'dbpass = "x"'], $this->audit);
 			})->toThrow(AbilitiesError::class);
 		});
@@ -422,7 +422,7 @@ it('list trees enforces realm and is tree allowed', function () {
 			expect($adminResult['trees'][1]['sortType'])->toBe(2);
 
 			// User 8 without realm 7 or 4 is denied.
-			expect(static function (): void {
+			expect(function (): void {
 				$this->registry->execute(wm_test_core_abilities_test_principal(8), 'cacti-list-trees', new stdClass(), $this->audit);
 			})->toThrow(AbilitiesError::class);
 		});
@@ -445,7 +445,7 @@ it('list graphs enforces realm and is graph allowed', function () {
 			expect($metaQuery['sql'])->toContain('FROM graph_local AS gl');
 			expect($metaQuery['params'])->toBe([101]);
 
-			expect(static function (): void {
+			expect(function (): void {
 				$this->registry->execute(wm_test_core_abilities_test_principal(8), 'cacti-list-graphs', new stdClass(), $this->audit);
 			})->toThrow(AbilitiesError::class);
 		});
@@ -525,7 +525,7 @@ it('get clog filters redacts secrets and enforces view logs realm', function () 
 			expect($adminLog['count'])->toBe(1);
 
 			// User without realm 18 or 19 is denied
-			expect(static function (): void {
+			expect(function (): void {
 				$this->registry->execute(wm_test_core_abilities_test_principal(8), 'cacti-get-clog', new stdClass(), $this->audit);
 			})->toThrow(AbilitiesError::class);
 		});
