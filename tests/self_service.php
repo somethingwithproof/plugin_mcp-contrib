@@ -322,7 +322,7 @@ throws(fn () => mcp_token_create_audited(2, 366, 2), InvalidArgumentException::c
 
 // available_tools_follow_principal
 $registry = new AbilitiesRegistry();
-$registry->registerCategory('fixtures', 'Fixtures');
+$registry->registerCategory('fixtures', 'fixtures');
 $definition = fn (callable $permission) => [
 	'label' => 'Fixture', 'description' => 'A fixture', 'category' => 'fixtures',
 	'input_schema' => ['type' => 'object', 'properties' => new stdClass(), 'additionalProperties' => false],

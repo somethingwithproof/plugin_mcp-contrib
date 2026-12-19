@@ -19,7 +19,7 @@ check(array_keys($spec['paths']) === ['/v1/abilities', '/v1/abilities/{ability}'
 check(isset($spec['components']['securitySchemes']['bearerToken']) && $spec['security'] === [['bearerToken' => []]], 'Bearer security');
 
 $registry = new AbilitiesRegistry();
-$registry->registerCategory('fixtures', 'Fixtures');
+$registry->registerCategory('fixtures', 'fixtures');
 $registry->register('fixture-get-thing', ['label' => 'Get thing', 'description' => 'Fixture', 'category' => 'fixtures',
 	'input_schema'  => ['type' => 'object', 'properties' => [], 'additionalProperties' => false],
 	'output_schema' => ['type' => 'object', 'properties' => [], 'additionalProperties' => false],

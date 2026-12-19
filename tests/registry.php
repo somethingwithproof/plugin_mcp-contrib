@@ -63,7 +63,7 @@ function definition(array $override = []) : array {
 	];
 }
 
-$registry->registerCategory('fixtures', 'Fixtures');
+$registry->registerCategory('fixtures', 'fixtures');
 $registry->register('cacti-fixture-read', definition([
 	'permission' => function (int $user) use (&$allowed) { return $allowed && $user === 7; },
 	'execute'    => function (int $user, stdClass $args) use (&$calls) {
@@ -101,7 +101,7 @@ $allowed = true;
 // unified_not_found: unknown, unpermitted, and hidden abilities are the same error
 $notFound = [];
 $hide     = new AbilitiesRegistry();
-$hide->registerCategory('fixtures', 'Fixtures');
+$hide->registerCategory('fixtures', 'fixtures');
 $hide->register('cacti-fixture-read', definition());
 $hide->setExposure(fn (string $id, string $namespace) => false);
 foreach ([[$registry, 'cacti-missing-thing', $principal], [$registry, 'cacti-fixture-read', ['user_id' => 8] + $principal],
@@ -210,7 +210,7 @@ throws_logic(fn () => $registry->registerCategory('Bad Id', 'Label'), 'Bad categ
 throws_logic(fn () => $registry->registerCategory('fixtures', 'Again'), 'Duplicate category accepted');
 
 $full = new AbilitiesRegistry();
-$full->registerCategory('fixtures', 'Fixtures');
+$full->registerCategory('fixtures', 'fixtures');
 
 for ($i = 0; $i < 256; $i++) {
 	$full->register('cacti-bulk-' . $i, definition());
@@ -227,7 +227,7 @@ check($registry->get($principal, 'thold-list-thresholds') !== null, 'Registrar r
 
 // exposure
 $exposure = new AbilitiesRegistry();
-$exposure->registerCategory('fixtures', 'Fixtures');
+$exposure->registerCategory('fixtures', 'fixtures');
 $exposure->register('cacti-fixture-open', definition());
 $exposure->register('cacti-fixture-hidden', definition());
 $exposure->register('cacti-fixture-denied', definition(['permission' => fn (int $user) => false]));
@@ -265,7 +265,7 @@ check(AbilitiesRegistry::isValidId('cacti-list-devices') && !AbilitiesRegistry::
 
 // nullable_and_arrays
 $rich = new AbilitiesRegistry();
-$rich->registerCategory('fixtures', 'Fixtures');
+$rich->registerCategory('fixtures', 'fixtures');
 $richOutput = ['type' => 'object', 'properties' => [
 	'next'  => ['type' => ['string', 'null'], 'description' => 'Next cursor'],
 	'items' => ['type' => 'array', 'maxItems' => 100, 'items' => ['type' => 'object', 'properties' => ['n' => ['type' => 'number', 'minimum' => 0, 'maximum' => 10]], 'additionalProperties' => false]]
@@ -293,7 +293,7 @@ check($rich->execute($principal, 'cacti-rich-out', (object) ['id' => 1], $audit)
 
 // empty objects: [] is the empty object wherever the schema declares one, at any depth
 $nested = new AbilitiesRegistry();
-$nested->registerCategory('fixtures', 'Fixtures');
+$nested->registerCategory('fixtures', 'fixtures');
 $nestedOutput = ['type' => 'object', 'properties' => [
 	'meta'  => ['type' => 'object', 'properties' => ['tags' => ['type' => 'object', 'properties' => [], 'additionalProperties' => false]], 'additionalProperties' => false],
 	'items' => ['type' => 'array', 'maxItems' => 5, 'items' => ['type' => 'object', 'properties' => [], 'additionalProperties' => false]]
