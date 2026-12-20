@@ -7,14 +7,18 @@
         "php": ">=8.2"
     },
     "require-dev": {
+        "pestphp/pest": "^3.8",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^11.5"
     },
     "scripts": {
         "phpstan": "phpstan analyse --configuration=phpstan.neon --memory-limit=512M --no-progress",
-        "test": "phpunit --configuration=phpunit.xml"
+        "test": "pest --configuration=phpunit.xml"
     },
     "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        },
         "platform": {
             "php": "8.2.0"
         },
