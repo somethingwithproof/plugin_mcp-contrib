@@ -21,7 +21,7 @@ function cacti_log($message, $output = false, $facility = '') {
 
 function fixture_registry(bool $permitted = true) : AbilitiesRegistry {
 	$registry = new AbilitiesRegistry();
-	$registry->registerCategory('fixtures', 'Fixtures');
+	$registry->registerCategory('fixtures', 'fixtures');
 	$input  = ['type' => 'object', 'properties' => ['id' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100]],
 		'required' => [], 'additionalProperties' => false];
 	$output = ['type' => 'object', 'properties' => ['id' => ['type' => 'integer']], 'required' => [], 'additionalProperties' => false];
@@ -229,7 +229,7 @@ check(mcp_request_headers(['HTTP_MCP_PROTOCOL_VERSION' => '2026-07-28', 'HTTP_MC
 
 // fix round 1
 $throwing = new AbilitiesRegistry();
-$throwing->registerCategory('fixtures', 'Fixtures');
+$throwing->registerCategory('fixtures', 'fixtures');
 $schema = ['type' => 'object', 'properties' => [], 'additionalProperties' => false];
 $throwing->register('fixture-throwing-thing', ['label' => 'T', 'description' => 'd', 'category' => 'fixtures',
 	'input_schema' => $schema, 'output_schema' => $schema,
@@ -266,7 +266,7 @@ check($r['status'] === 400, 'modern call without name is rejected');
 
 // list result is never emitted as a JSON array
 $listy = new AbilitiesRegistry();
-$listy->registerCategory('fixtures', 'Fixtures');
+$listy->registerCategory('fixtures', 'fixtures');
 $listSchema = ['type' => 'object', 'properties' => ['0' => ['type' => 'integer']], 'additionalProperties' => false];
 $listy->register('fixture-list-thing', ['label' => 'L', 'description' => 'd', 'category' => 'fixtures',
 	'input_schema' => $schema, 'output_schema' => $listSchema,

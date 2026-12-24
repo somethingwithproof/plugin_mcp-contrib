@@ -3,16 +3,16 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
-         bootstrap="tests/Unit/bootstrap.php"
+         bootstrap="tests/unit/bootstrap.php"
          colors="true"
          failOnWarning="true"
          failOnRisky="true">
     <testsuites>
         <testsuite name="unit">
-            <directory>tests/Unit</directory>
+            <directory suffix="_test.php">tests/unit</directory>
         </testsuite>
         <testsuite name="quality">
-            <directory>tests/Quality</directory>
+            <directory suffix="_test.php">tests/quality</directory>
         </testsuite>
     </testsuites>
     <source>

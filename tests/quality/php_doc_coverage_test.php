@@ -6,15 +6,7 @@ declare(strict_types=1);
 
 namespace Tests\Quality;
 
-use PHPUnit\Framework\TestCase;
-
-final class PhpDocCoverageTest extends TestCase {
-	/**
-	 * Collect all production PHP files in the plugin root and lib/ directory.
-	 *
-	 * @return list<string>
-	 */
-	private function productionPhpFiles() : array {
+function wm_test_php_doc_coverage_test_productionPhpFiles() {
 		$root  = dirname(__DIR__, 2);
 		$files = array_merge(
 			glob($root . '/*.php') ?: [],
@@ -26,13 +18,7 @@ final class PhpDocCoverageTest extends TestCase {
 		return array_values($files);
 	}
 
-	/**
-	 * Find the docblock attached to the declaration at token index $index,
-	 * skipping modifiers, attributes, and whitespace.
-	 *
-	 * @param list<array{0: int, 1: string, 2: int}|string> $tokens
-	 */
-	private function attachedDocComment(array $tokens, int $index) : ?string {
+function wm_test_php_doc_coverage_test_attachedDocComment(array $tokens, int $index) {
 		$modifierTokens = [
 			T_PUBLIC, T_PROTECTED, T_PRIVATE, T_STATIC, T_FINAL, T_ABSTRACT, T_READONLY,
 		];
@@ -62,13 +48,7 @@ final class PhpDocCoverageTest extends TestCase {
 		return null;
 	}
 
-	/**
-	 * Parse parameter variable names from a function/method signature starting at $fnIndex.
-	 *
-	 * @param list<array{0: int, 1: string, 2: int}|string> $tokens
-	 * @return list<string>
-	 */
-	private function extractParameterNames(array $tokens, int $fnIndex) : array {
+function wm_test_php_doc_coverage_test_extractParameterNames(array $tokens, int $fnIndex) {
 		$count  = count($tokens);
 		$params = [];
 		$depth  = 0;
@@ -111,9 +91,9 @@ final class PhpDocCoverageTest extends TestCase {
 		return $params;
 	}
 
-	public function testAllProductionPhpDeclarationsHaveCompletePhpDoc() : void {
-		$files = $this->productionPhpFiles();
-		$this->assertNotEmpty($files, 'Expected production PHP files to inspect');
+it('all production php declarations have complete php doc', function () {
+		$files = wm_test_php_doc_coverage_test_productionPhpFiles();
+		expect($files)->not->toBeEmpty();
 
 		$violations = [];
 		$checked    = 0;
@@ -163,7 +143,7 @@ final class PhpDocCoverageTest extends TestCase {
 					}
 
 					$checked++;
-					$doc = $this->attachedDocComment($tokens, $i);
+					$doc = wm_test_php_doc_coverage_test_attachedDocComment($tokens, $i);
 
 					if ($doc === null) {
 						$violations[] = sprintf('%s:%d missing PHPDoc for class/type %s', $relative, $token[2], $name);
@@ -199,7 +179,7 @@ final class PhpDocCoverageTest extends TestCase {
 					}
 
 					$checked++;
-					$doc = $this->attachedDocComment($tokens, $i);
+					$doc = wm_test_php_doc_coverage_test_attachedDocComment($tokens, $i);
 
 					if ($doc === null) {
 						$violations[] = sprintf('%s:%d missing PHPDoc for function %s()', $relative, $token[2], $name);
@@ -207,7 +187,7 @@ final class PhpDocCoverageTest extends TestCase {
 						continue;
 					}
 
-					foreach ($this->extractParameterNames($tokens, $i) as $param) {
+					foreach (wm_test_php_doc_coverage_test_extractParameterNames($tokens, $i) as $param) {
 						if (!preg_match('/@param\b[^\n]*' . preg_quote($param, '/') . '\b/', $doc)) {
 							$violations[] = sprintf('%s:%d missing @param %s in PHPDoc for %s()', $relative, $token[2], $param, $name);
 						}
@@ -220,7 +200,6 @@ final class PhpDocCoverageTest extends TestCase {
 			}
 		}
 
-		$this->assertGreaterThan(50, $checked, 'Expected to verify all production classes, methods, and functions');
-		$this->assertSame([], $violations, "PHPDoc coverage violations:\n" . implode("\n", $violations));
-	}
-}
+		expect($checked)->toBeGreaterThan(50);
+		expect($violations)->toBe([], "PHPDoc coverage violations:\n" . implode("\n", $violations));
+	});

@@ -172,13 +172,11 @@ namespace Tests\Unit {
 	use PHPUnit\Framework\TestCase;
 	use stdClass;
 
-	final class CoreAbilitiesTest extends TestCase {
-		private AbilitiesRegistry $registry;
-		/** @var callable */
-		private $audit;
-		private string $tempDir;
+function wm_test_core_abilities_test_principal(int $userId) {
+			return ['token_id' => 1, 'token_kind' => 'pat', 'user_id' => $userId, 'scopes' => ['abilities:read']];
+		}
 
-		protected function setUp() : void {
+beforeEach(function () {
 			date_default_timezone_set('UTC');
 			$GLOBALS['config']         = ['cacti_version' => '1.2.31', 'base_path' => '/tmp'];
 			$GLOBALS['mcp_unit_state'] = [
@@ -300,27 +298,22 @@ namespace Tests\Unit {
 			$this->audit    = function (string $id, string $name, string $outcome) : void {};
 			$this->tempDir  = sys_get_temp_dir() . '/mcp-unit-' . bin2hex(random_bytes(6));
 			mkdir($this->tempDir, 0700, true);
-		}
+		});
 
-		protected function tearDown() : void {
+afterEach(function () {
 			if (is_dir($this->tempDir)) {
 				foreach (glob($this->tempDir . '/*') ?: [] as $file) {
 					@unlink($file);
 				}
 				@rmdir($this->tempDir);
 			}
-		}
+		});
 
-		/** @return array{token_id: int, token_kind: string, user_id: int, scopes: list<string>} */
-		private function principal(int $userId) : array {
-			return ['token_id' => 1, 'token_kind' => 'pat', 'user_id' => $userId, 'scopes' => ['abilities:read']];
-		}
-
-		public function testAllNineBuiltinsAreReadOnlyNonDestructiveAndIdempotent() : void {
+it('all nine builtins are read only non destructive and idempotent', function () {
 			$all = $this->registry->all();
 			$ids = array_column($all, 'id');
 
-			$this->assertCount(9, $all);
+			expect($all)->toHaveCount(9);
 			foreach ([
 				'cacti-get-system-info',
 				'cacti-list-devices',
@@ -332,151 +325,156 @@ namespace Tests\Unit {
 				'cacti-list-data-sources',
 				'cacti-get-clog',
 			] as $expected) {
-				$this->assertContains($expected, $ids);
+				expect($ids)->toContain($expected);
 			}
 
 			foreach ($all as $ability) {
-				$this->assertSame(['readOnly' => true, 'destructive' => false, 'idempotent' => true], $ability['annotations']);
+				expect($ability['annotations'])->toBe(['readOnly' => true, 'destructive' => false, 'idempotent' => true]);
 			}
-		}
+		});
 
-		public function testListSitesSupportsPaginationFilteringAndRealmEnforcement() : void {
-			$first = $this->registry->execute($this->principal(7), 'cacti-list-sites', (object) ['pageSize' => 1, 'orderBy' => 'displayName desc'], $this->audit)['result'];
-			$this->assertCount(1, $first['sites']);
-			$this->assertSame('sites/1', $first['sites'][0]['name']);
-			$this->assertSame('US West', $first['sites'][0]['displayName']);
-			$this->assertIsString($first['nextPageToken']);
+it('list sites supports pagination filtering and realm enforcement', function () {
+			$first = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-sites', (object) ['pageSize' => 1, 'orderBy' => 'displayName desc'], $this->audit)['result'];
+			expect($first['sites'])->toHaveCount(1);
+			expect($first['sites'][0]['name'])->toBe('sites/1');
+			expect($first['sites'][0]['displayName'])->toBe('US West');
+			expect($first['nextPageToken'])->toBeString();
 
-			$second = $this->registry->execute($this->principal(7), 'cacti-list-sites', (object) ['pageSize' => 1, 'pageToken' => $first['nextPageToken'], 'orderBy' => 'displayName desc'], $this->audit)['result'];
-			$this->assertCount(1, $second['sites']);
-			$this->assertSame('sites/2', $second['sites'][0]['name']);
-			$this->assertNull($second['nextPageToken']);
+			$second = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-sites', (object) ['pageSize' => 1, 'pageToken' => $first['nextPageToken'], 'orderBy' => 'displayName desc'], $this->audit)['result'];
+			expect($second['sites'])->toHaveCount(1);
+			expect($second['sites'][0]['name'])->toBe('sites/2');
+			expect($second['nextPageToken'])->toBeNull();
 
-			$this->registry->execute($this->principal(7), 'cacti-list-sites', (object) ['filter' => 'country = "US" AND city = "Seattle"'], $this->audit);
+			$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-sites', (object) ['filter' => 'country = "US" AND city = "Seattle"'], $this->audit);
 			$lastQuery = end($GLOBALS['mcp_unit_state']['queries']);
-			$this->assertStringContainsString("s.country = 'US' AND s.city = 'Seattle'", $lastQuery['sql']);
+			expect($lastQuery['sql'])->toContain("s.country = 'US' AND s.city = 'Seattle'");
 
 			// Invalid filter field rejected
-			$this->expectException(AbilitiesError::class);
-			$this->registry->execute($this->principal(7), 'cacti-list-sites', (object) ['filter' => 'secret = "x"'], $this->audit);
-		}
+			expect(function (): void {
+				$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-sites', (object) ['filter' => 'secret = "x"'], $this->audit);
+			})->toThrow(AbilitiesError::class);
+		});
 
-		public function testListSitesDeniedWithoutRealm() : void {
-			$this->expectException(AbilitiesError::class);
-			$this->registry->execute($this->principal(8), 'cacti-list-sites', new stdClass(), $this->audit);
-		}
+it('list sites denied without realm', function () {
+			expect(function (): void {
+				$this->registry->execute(wm_test_core_abilities_test_principal(8), 'cacti-list-sites', new stdClass(), $this->audit);
+			})->toThrow(AbilitiesError::class);
+		});
 
-		public function testListPollersStrictlyExcludesDatabaseAndTlsSecrets() : void {
-			$result = $this->registry->execute($this->principal(7), 'cacti-list-pollers', (object) ['filter' => 'state = "IDLE" AND disabled = false'], $this->audit)['result'];
+it('list pollers strictly excludes database and tls secrets', function () {
+			$result = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-pollers', (object) ['filter' => 'state = "IDLE" AND disabled = false'], $this->audit)['result'];
 			$json   = (string) json_encode($result);
 
-			$this->assertCount(3, $result['pollers']);
-			$this->assertSame('pollers/1', $result['pollers'][0]['name']);
-			$this->assertSame('IDLE', $result['pollers'][0]['state']);
-			$this->assertSame(false, $result['pollers'][0]['disabled']);
-			$this->assertSame('DOWN', $result['pollers'][1]['state']);
-			$this->assertSame(true, $result['pollers'][1]['disabled']);
-			$this->assertSame(true, $result['pollers'][1]['requiresSync']);
-			$this->assertSame('HEARTBEAT', $result['pollers'][2]['state']);
+			expect($result['pollers'])->toHaveCount(3);
+			expect($result['pollers'][0]['name'])->toBe('pollers/1');
+			expect($result['pollers'][0]['state'])->toBe('IDLE');
+			expect($result['pollers'][0]['disabled'])->toBe(false);
+			expect($result['pollers'][1]['state'])->toBe('DOWN');
+			expect($result['pollers'][1]['disabled'])->toBe(true);
+			expect($result['pollers'][1]['requiresSync'])->toBe(true);
+			expect($result['pollers'][2]['state'])->toBe('HEARTBEAT');
 
-			$this->assertStringNotContainsString('super-secret-db-pass', $json);
-			$this->assertStringNotContainsString('remote-secret-pass', $json);
-			$this->assertStringNotContainsString('poller-key.pem', $json);
-			$this->assertStringNotContainsString('cacti_secret_user', $json);
-			$this->assertStringNotContainsString('dbpass', $json);
-			$this->assertStringNotContainsString('dbsslkey', $json);
+			expect($json)->not->toContain('super-secret-db-pass');
+			expect($json)->not->toContain('remote-secret-pass');
+			expect($json)->not->toContain('poller-key.pem');
+			expect($json)->not->toContain('cacti_secret_user');
+			expect($json)->not->toContain('dbpass');
+			expect($json)->not->toContain('dbsslkey');
 
 			$lastQuery = end($GLOBALS['mcp_unit_state']['queries']);
-			$this->assertStringNotContainsString('dbpass', $lastQuery['sql']);
-			$this->assertStringNotContainsString('dbsslkey', $lastQuery['sql']);
-			$this->assertStringContainsString("p.status = 2 AND p.disabled = ''", $lastQuery['sql']);
+			expect($lastQuery['sql'])->not->toContain('dbpass');
+			expect($lastQuery['sql'])->not->toContain('dbsslkey');
+			expect($lastQuery['sql'])->toContain("p.status = 2 AND p.disabled = ''");
 
 			// Cacti POLLER_STATUS_DOWN (3) and POLLER_STATUS_HEARTBEAT (6) filter mapping.
-			$this->registry->execute($this->principal(7), 'cacti-list-pollers', (object) ['filter' => 'state = "DOWN"'], $this->audit);
-			$this->assertStringContainsString('p.status = 3', end($GLOBALS['mcp_unit_state']['queries'])['sql']);
-			$this->registry->execute($this->principal(7), 'cacti-list-pollers', (object) ['filter' => 'state = "HEARTBEAT"'], $this->audit);
-			$this->assertStringContainsString('p.status = 6', end($GLOBALS['mcp_unit_state']['queries'])['sql']);
+			$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-pollers', (object) ['filter' => 'state = "DOWN"'], $this->audit);
+			expect(end($GLOBALS['mcp_unit_state']['queries'])['sql'])->toContain('p.status = 3');
+			$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-pollers', (object) ['filter' => 'state = "HEARTBEAT"'], $this->audit);
+			expect(end($GLOBALS['mcp_unit_state']['queries'])['sql'])->toContain('p.status = 6');
 
 			// Filtering by credential column must be rejected
-			$this->expectException(AbilitiesError::class);
-			$this->registry->execute($this->principal(7), 'cacti-list-pollers', (object) ['filter' => 'dbpass = "x"'], $this->audit);
-		}
+			expect(function (): void {
+				$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-pollers', (object) ['filter' => 'dbpass = "x"'], $this->audit);
+			})->toThrow(AbilitiesError::class);
+		});
 
-		public function testListTreesEnforcesRealmAndIsTreeAllowed() : void {
-			$result = $this->registry->execute($this->principal(7), 'cacti-list-trees', new stdClass(), $this->audit)['result'];
-			$this->assertCount(1, $result['trees']);
-			$this->assertSame('trees/10', $result['trees'][0]['name']);
-			$this->assertSame('Core Network', $result['trees'][0]['displayName']);
-			$this->assertTrue($result['trees'][0]['enabled']);
-			$this->assertFalse($result['trees'][0]['locked']);
-			$this->assertSame(1, $result['trees'][0]['sortType']);
-			$this->assertSame(1, $result['trees'][0]['sequence']);
-			$this->assertSame('2026-11-26T01:00:00Z', $result['trees'][0]['lastModifiedTime']);
+it('list trees enforces realm and is tree allowed', function () {
+			$result = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-trees', new stdClass(), $this->audit)['result'];
+			expect($result['trees'])->toHaveCount(1);
+			expect($result['trees'][0]['name'])->toBe('trees/10');
+			expect($result['trees'][0]['displayName'])->toBe('Core Network');
+			expect($result['trees'][0]['enabled'])->toBeTrue();
+			expect($result['trees'][0]['locked'])->toBeFalse();
+			expect($result['trees'][0]['sortType'])->toBe(1);
+			expect($result['trees'][0]['sequence'])->toBe(1);
+			expect($result['trees'][0]['lastModifiedTime'])->toBe('2026-11-26T01:00:00Z');
 
 			// Metadata lookup only requested the authorized tree ID.
 			$metaQuery = end($GLOBALS['mcp_unit_state']['queries']);
-			$this->assertStringContainsString('FROM graph_tree', $metaQuery['sql']);
-			$this->assertSame([10], $metaQuery['params']);
+			expect($metaQuery['sql'])->toContain('FROM graph_tree');
+			expect($metaQuery['params'])->toBe([10]);
 
 			// User 10 with realm 4 (Trees admin) and both trees allowed sees both with enriched metadata.
-			$adminResult = $this->registry->execute($this->principal(10), 'cacti-list-trees', new stdClass(), $this->audit)['result'];
-			$this->assertCount(2, $adminResult['trees']);
-			$this->assertFalse($adminResult['trees'][1]['enabled']);
-			$this->assertTrue($adminResult['trees'][1]['locked']);
-			$this->assertSame(2, $adminResult['trees'][1]['sortType']);
+			$adminResult = $this->registry->execute(wm_test_core_abilities_test_principal(10), 'cacti-list-trees', new stdClass(), $this->audit)['result'];
+			expect($adminResult['trees'])->toHaveCount(2);
+			expect($adminResult['trees'][1]['enabled'])->toBeFalse();
+			expect($adminResult['trees'][1]['locked'])->toBeTrue();
+			expect($adminResult['trees'][1]['sortType'])->toBe(2);
 
 			// User 8 without realm 7 or 4 is denied.
-			$this->expectException(AbilitiesError::class);
-			$this->registry->execute($this->principal(8), 'cacti-list-trees', new stdClass(), $this->audit);
-		}
+			expect(function (): void {
+				$this->registry->execute(wm_test_core_abilities_test_principal(8), 'cacti-list-trees', new stdClass(), $this->audit);
+			})->toThrow(AbilitiesError::class);
+		});
 
-		public function testListGraphsEnforcesRealmAndIsGraphAllowed() : void {
-			$result = $this->registry->execute($this->principal(7), 'cacti-list-graphs', (object) ['filter' => 'device = "devices/1"'], $this->audit)['result'];
-			$this->assertCount(1, $result['graphs']);
-			$this->assertSame('graphs/101', $result['graphs'][0]['name']);
-			$this->assertSame('devices/1', $result['graphs'][0]['device']);
-			$this->assertSame('graphTemplates/5', $result['graphs'][0]['graphTemplate']);
-			$this->assertStringNotContainsString('Secret Host', (string) json_encode($result));
+it('list graphs enforces realm and is graph allowed', function () {
+			$result = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-graphs', (object) ['filter' => 'device = "devices/1"'], $this->audit)['result'];
+			expect($result['graphs'])->toHaveCount(1);
+			expect($result['graphs'][0]['name'])->toBe('graphs/101');
+			expect($result['graphs'][0]['device'])->toBe('devices/1');
+			expect($result['graphs'][0]['graphTemplate'])->toBe('graphTemplates/5');
+			expect((string) json_encode($result))->not->toContain('Secret Host');
 
 			$graphQueries = array_values(array_filter(
 				$GLOBALS['mcp_unit_state']['queries'],
 				fn (array $q) => ($q['fn'] ?? '') === 'get_allowed_graphs'
 			));
-			$this->assertSame('gl.host_id = 1', end($graphQueries)['where']);
+			expect(end($graphQueries)['where'])->toBe('gl.host_id = 1');
 
 			$metaQuery = end($GLOBALS['mcp_unit_state']['queries']);
-			$this->assertStringContainsString('FROM graph_local AS gl', $metaQuery['sql']);
-			$this->assertSame([101], $metaQuery['params']);
+			expect($metaQuery['sql'])->toContain('FROM graph_local AS gl');
+			expect($metaQuery['params'])->toBe([101]);
 
-			$this->expectException(AbilitiesError::class);
-			$this->registry->execute($this->principal(8), 'cacti-list-graphs', new stdClass(), $this->audit);
-		}
+			expect(function (): void {
+				$this->registry->execute(wm_test_core_abilities_test_principal(8), 'cacti-list-graphs', new stdClass(), $this->audit);
+			})->toThrow(AbilitiesError::class);
+		});
 
-		public function testListDataSourcesScopesToAllowedDevicesAndExcludesSecrets() : void {
-			$result = $this->registry->execute($this->principal(7), 'cacti-list-data-sources', (object) ['filter' => 'active = true'], $this->audit)['result'];
+it('list data sources scopes to allowed devices and excludes secrets', function () {
+			$result = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-data-sources', (object) ['filter' => 'active = true'], $this->audit)['result'];
 			$json   = (string) json_encode($result);
 
-			$this->assertCount(1, $result['dataSources']);
-			$this->assertSame('dataSources/501', $result['dataSources'][0]['name']);
-			$this->assertSame('devices/1', $result['dataSources'][0]['device']);
-			$this->assertTrue($result['dataSources'][0]['active']);
-			$this->assertStringNotContainsString('Unauthorized Host', $json);
-			$this->assertStringNotContainsString('secret-snmp-community-value', $json);
+			expect($result['dataSources'])->toHaveCount(1);
+			expect($result['dataSources'][0]['name'])->toBe('dataSources/501');
+			expect($result['dataSources'][0]['device'])->toBe('devices/1');
+			expect($result['dataSources'][0]['active'])->toBeTrue();
+			expect($json)->not->toContain('Unauthorized Host');
+			expect($json)->not->toContain('secret-snmp-community-value');
 
 			$lastQuery = end($GLOBALS['mcp_unit_state']['queries']);
-			$this->assertStringNotContainsString('data_input_data', $lastQuery['sql']);
-			$this->assertSame([1], $lastQuery['params']);
+			expect($lastQuery['sql'])->not->toContain('data_input_data');
+			expect($lastQuery['params'])->toBe([1]);
 
 			// A user with realm 3 but zero permitted devices gets an empty page without querying data_local.
 			$GLOBALS['mcp_unit_state']['devices'][7] = [];
 			$GLOBALS['mcp_unit_state']['queries']    = [];
-			$empty = $this->registry->execute($this->principal(7), 'cacti-list-data-sources', new stdClass(), $this->audit)['result'];
-			$this->assertSame(['dataSources' => [], 'nextPageToken' => null], $empty);
+			$empty = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-data-sources', new stdClass(), $this->audit)['result'];
+			expect($empty)->toBe(['dataSources' => [], 'nextPageToken' => null]);
 			$sqlQueries = array_filter($GLOBALS['mcp_unit_state']['queries'], fn (array $q) => isset($q['sql']) && str_contains($q['sql'], 'data_local'));
-			$this->assertSame([], $sqlQueries);
-		}
+			expect($sqlQueries)->toBe([]);
+		});
 
-		public function testGetClogFiltersRedactsSecretsAndEnforcesViewLogsRealm() : void {
+it('get clog filters redacts secrets and enforces view logs realm', function () {
 			$logFile = $this->tempDir . '/cacti.log';
 			file_put_contents($logFile, implode("\n", [
 				'2026-11-26 10:00:00 - SYSTEM STATS: Time:1.2',
@@ -488,91 +486,92 @@ namespace Tests\Unit {
 			$GLOBALS['mcp_unit_state']['settings']['path_cactilog'] = $logFile;
 
 			// Severity + limit filtering + redaction
-			$errors = $this->registry->execute($this->principal(7), 'cacti-get-clog', (object) ['severity' => 'ERROR', 'lines' => 2], $this->audit)['result'];
+			$errors = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-get-clog', (object) ['severity' => 'ERROR', 'lines' => 2], $this->audit)['result'];
 			$json   = (string) json_encode($errors);
 
-			$this->assertSame(2, $errors['count']);
-			$this->assertTrue($errors['truncated']);
-			$this->assertStringContainsString('SNMP timeout', $errors['lines'][1]);
-			$this->assertStringNotContainsString('eyJhbGciOiJIUzI1NiJ9', $json);
-			$this->assertStringNotContainsString($logFile, $json);
+			expect($errors['count'])->toBe(2);
+			expect($errors['truncated'])->toBeTrue();
+			expect($errors['lines'][1])->toContain('SNMP timeout');
+			expect($json)->not->toContain('eyJhbGciOiJIUzI1NiJ9');
+			expect($json)->not->toContain($logFile);
 
 			// Full tail redaction check across all secret patterns
-			$all     = $this->registry->execute($this->principal(7), 'cacti-get-clog', (object) ['lines' => 10], $this->audit)['result'];
+			$all     = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-get-clog', (object) ['lines' => 10], $this->audit)['result'];
 			$allText = implode("\n", $all['lines']);
-			$this->assertSame(5, $all['count']);
-			$this->assertFalse($all['truncated']);
-			$this->assertStringNotContainsString('my-db-password', $allText);
-			$this->assertStringNotContainsString('cmcp_pat_', $allText);
-			$this->assertStringNotContainsString('eyJhbGciOiJIUzI1NiJ9', $allText);
-			$this->assertStringNotContainsString('urlsecret', $allText);
-			$this->assertStringNotContainsString('public123', $allText);
-			$this->assertStringContainsString('[redacted]', $allText);
+			expect($all['count'])->toBe(5);
+			expect($all['truncated'])->toBeFalse();
+			expect($allText)->not->toContain('my-db-password');
+			expect($allText)->not->toContain('cmcp_pat_');
+			expect($allText)->not->toContain('eyJhbGciOiJIUzI1NiJ9');
+			expect($allText)->not->toContain('urlsecret');
+			expect($allText)->not->toContain('public123');
+			expect($allText)->toContain('[redacted]');
 
 			// Search filter is case-insensitive plain substring and runs after redaction (no secret oracle)
-			$searched = $this->registry->execute($this->principal(7), 'cacti-get-clog', (object) ['search' => 'snmp timeout'], $this->audit)['result'];
-			$this->assertSame(1, $searched['count']);
-			$secretOracle = $this->registry->execute($this->principal(7), 'cacti-get-clog', (object) ['search' => 'my-db-password'], $this->audit)['result'];
-			$this->assertSame(0, $secretOracle['count']);
+			$searched = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-get-clog', (object) ['search' => 'snmp timeout'], $this->audit)['result'];
+			expect($searched['count'])->toBe(1);
+			$secretOracle = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-get-clog', (object) ['search' => 'my-db-password'], $this->audit)['result'];
+			expect($secretOracle['count'])->toBe(0);
 
 			// Whitespace-separated quoted secrets are redacted
-			$this->assertStringNotContainsString('space secret', mcp_redact_log_line('DB_Pass "space secret" host=db'));
+			expect(mcp_redact_log_line('DB_Pass "space secret" host=db'))->not->toContain('space secret');
 
 			// Whitespace-only orderBy falls back cleanly to default ordering
-			$wsOrder = $this->registry->execute($this->principal(7), 'cacti-list-sites', (object) ['orderBy' => '   '], $this->audit)['result'];
-			$this->assertCount(2, $wsOrder['sites']);
+			$wsOrder = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-sites', (object) ['orderBy' => '   '], $this->audit)['result'];
+			expect($wsOrder['sites'])->toHaveCount(2);
 
 			// Realm 18 (Log Administration) also permitted
-			$adminLog = $this->registry->execute($this->principal(9), 'cacti-get-clog', (object) ['lines' => 1], $this->audit)['result'];
-			$this->assertSame(1, $adminLog['count']);
+			$adminLog = $this->registry->execute(wm_test_core_abilities_test_principal(9), 'cacti-get-clog', (object) ['lines' => 1], $this->audit)['result'];
+			expect($adminLog['count'])->toBe(1);
 
 			// User without realm 18 or 19 is denied
-			$this->expectException(AbilitiesError::class);
-			$this->registry->execute($this->principal(8), 'cacti-get-clog', new stdClass(), $this->audit);
-		}
+			expect(function (): void {
+				$this->registry->execute(wm_test_core_abilities_test_principal(8), 'cacti-get-clog', new stdClass(), $this->audit);
+			})->toThrow(AbilitiesError::class);
+		});
 
-		public function testGetClogReturnsLogUnavailableForMissingLogFile() : void {
+it('get clog returns log unavailable for missing log file', function () {
 			$GLOBALS['mcp_unit_state']['settings']['path_cactilog'] = $this->tempDir . '/does-not-exist.log';
 
 			try {
-				$this->registry->execute($this->principal(7), 'cacti-get-clog', new stdClass(), $this->audit);
+				$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-get-clog', new stdClass(), $this->audit);
 				$this->fail('Expected AbilitiesError for missing log file');
 			} catch (AbilitiesError $error) {
-				$this->assertSame('FAILED_PRECONDITION', $error->status);
-				$this->assertSame('LOG_UNAVAILABLE', $error->reason);
+				expect($error->status)->toBe('FAILED_PRECONDITION');
+				expect($error->reason)->toBe('LOG_UNAVAILABLE');
 			}
-		}
+		});
 
-		public function testPageTokenRejectsMismatchedFilterAcrossNewListAbilities() : void {
-			$first = $this->registry->execute($this->principal(7), 'cacti-list-sites', (object) ['pageSize' => 1], $this->audit)['result'];
-			$this->assertIsString($first['nextPageToken']);
+it('page token rejects mismatched filter across new list abilities', function () {
+			$first = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-sites', (object) ['pageSize' => 1], $this->audit)['result'];
+			expect($first['nextPageToken'])->toBeString();
 
 			try {
-				$this->registry->execute($this->principal(7), 'cacti-list-sites', (object) ['pageSize' => 1, 'pageToken' => $first['nextPageToken'], 'filter' => 'country = "US"'], $this->audit);
+				$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-sites', (object) ['pageSize' => 1, 'pageToken' => $first['nextPageToken'], 'filter' => 'country = "US"'], $this->audit);
 				$this->fail('Expected INVALID_PAGE_TOKEN');
 			} catch (AbilitiesError $error) {
-				$this->assertSame('INVALID_PAGE_TOKEN', $error->reason);
+				expect($error->reason)->toBe('INVALID_PAGE_TOKEN');
 			}
-		}
+		});
 
-		public function testEnumerationAndEnrichmentFailuresPropagateInsteadOfEmptyPages() : void {
+it('enumeration and enrichment failures propagate instead of empty pages', function () {
 			// Device list and single-device lookup throw RuntimeException when get_allowed_devices() returns false.
 			$GLOBALS['mcp_unit_state']['callbacks']['get_allowed_devices'] = fn () => false;
 
 			foreach (['cacti-list-devices', 'cacti-list-data-sources'] as $ability) {
 				try {
-					$this->registry->execute($this->principal(7), $ability, new stdClass(), $this->audit);
+					$this->registry->execute(wm_test_core_abilities_test_principal(7), $ability, new stdClass(), $this->audit);
 					$this->fail('Expected RuntimeException for ' . $ability);
 				} catch (\RuntimeException $error) {
-					$this->assertSame('Device query failed', $error->getMessage());
+					expect($error->getMessage())->toBe('Device query failed');
 				}
 			}
 
 			try {
-				$this->registry->execute($this->principal(7), 'cacti-get-device', (object) ['name' => 'devices/1'], $this->audit);
+				$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-get-device', (object) ['name' => 'devices/1'], $this->audit);
 				$this->fail('Expected RuntimeException for cacti-get-device');
 			} catch (\RuntimeException $error) {
-				$this->assertSame('Device query failed', $error->getMessage());
+				expect($error->getMessage())->toBe('Device query failed');
 			}
 
 			// Multi-batch mcp_allowed_device_ids() throws when a later batch fails instead of returning partial IDs.
@@ -591,7 +590,7 @@ namespace Tests\Unit {
 				mcp_allowed_device_ids(7);
 				$this->fail('Expected RuntimeException on second-batch failure');
 			} catch (\RuntimeException $error) {
-				$this->assertSame('Device query failed', $error->getMessage());
+				expect($error->getMessage())->toBe('Device query failed');
 			}
 			unset($GLOBALS['mcp_unit_state']['callbacks']['get_allowed_devices']);
 
@@ -599,20 +598,20 @@ namespace Tests\Unit {
 			$GLOBALS['mcp_unit_state']['callbacks']['get_allowed_trees'] = fn () => false;
 
 			try {
-				$this->registry->execute($this->principal(7), 'cacti-list-trees', new stdClass(), $this->audit);
+				$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-trees', new stdClass(), $this->audit);
 				$this->fail('Expected RuntimeException for cacti-list-trees');
 			} catch (\RuntimeException $error) {
-				$this->assertSame('Tree query failed', $error->getMessage());
+				expect($error->getMessage())->toBe('Tree query failed');
 			}
 			unset($GLOBALS['mcp_unit_state']['callbacks']['get_allowed_trees']);
 
 			$GLOBALS['mcp_unit_state']['callbacks']['get_allowed_graphs'] = fn () => false;
 
 			try {
-				$this->registry->execute($this->principal(7), 'cacti-list-graphs', new stdClass(), $this->audit);
+				$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-graphs', new stdClass(), $this->audit);
 				$this->fail('Expected RuntimeException for cacti-list-graphs');
 			} catch (\RuntimeException $error) {
-				$this->assertSame('Graph query failed', $error->getMessage());
+				expect($error->getMessage())->toBe('Graph query failed');
 			}
 			unset($GLOBALS['mcp_unit_state']['callbacks']['get_allowed_graphs']);
 
@@ -620,53 +619,44 @@ namespace Tests\Unit {
 			$GLOBALS['mcp_unit_state']['callbacks']['db_fetch_assoc_prepared'] = fn (string $sql) => str_contains($sql, 'FROM graph_tree') ? false : [];
 
 			try {
-				$this->registry->execute($this->principal(7), 'cacti-list-trees', new stdClass(), $this->audit);
+				$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-trees', new stdClass(), $this->audit);
 				$this->fail('Expected RuntimeException for tree metadata query failure');
 			} catch (\RuntimeException $error) {
-				$this->assertSame('Tree metadata query failed', $error->getMessage());
+				expect($error->getMessage())->toBe('Tree metadata query failed');
 			}
 
 			$GLOBALS['mcp_unit_state']['callbacks']['db_fetch_assoc_prepared'] = fn (string $sql) => str_contains($sql, 'FROM graph_local') ? false : [];
 
 			try {
-				$this->registry->execute($this->principal(7), 'cacti-list-graphs', new stdClass(), $this->audit);
+				$this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-list-graphs', new stdClass(), $this->audit);
 				$this->fail('Expected RuntimeException for graph metadata query failure');
 			} catch (\RuntimeException $error) {
-				$this->assertSame('Graph metadata query failed', $error->getMessage());
+				expect($error->getMessage())->toBe('Graph metadata query failed');
 			}
 			unset($GLOBALS['mcp_unit_state']['callbacks']['db_fetch_assoc_prepared']);
 
 			// Empty enrichment lists return empty without querying.
-			$this->assertSame([], mcp_enrich_tree_rows([]));
-			$this->assertSame([], mcp_enrich_graph_rows([]));
-		}
+			expect(mcp_enrich_tree_rows([]))->toBe([]);
+			expect(mcp_enrich_graph_rows([]))->toBe([]);
+		});
 
-		public function testClogRedactsPemPrivateKeyBlocksMixedQuotesAndTruncatesUtf8Cleanly() : void {
+it('clog redacts pem private key blocks mixed quotes and truncates utf8 cleanly', function () {
 			// Mixed-quoted assignment and whitespace-separated credential values are fully redacted.
-			$this->assertSame('DB_PASS=[redacted]', mcp_redact_log_line('DB_PASS=alpha"bravo charlie"'));
-			$this->assertSame('DB_PASS=[redacted] host=db', mcp_redact_log_line('DB_PASS=alpha"bravo charlie"delta host=db'));
-			$this->assertSame('DB_PASS=[redacted]; host=db', mcp_redact_log_line("DB_PASS=alpha'bravo \"charlie\"'delta; host=db"));
-			$this->assertSame('DB_PASS=[redacted]', mcp_redact_log_line('DB_PASS=alpha"unclosed secret tail'));
-			$this->assertSame('password [redacted] host=db', mcp_redact_log_line('password alpha"bravo charlie" host=db'));
-			$this->assertSame('password [redacted]', mcp_redact_log_line("password alpha'unclosed secret tail"));
+			expect(mcp_redact_log_line('DB_PASS=alpha"bravo charlie"'))->toBe('DB_PASS=[redacted]');
+			expect(mcp_redact_log_line('DB_PASS=alpha"bravo charlie"delta host=db'))->toBe('DB_PASS=[redacted] host=db');
+			expect(mcp_redact_log_line("DB_PASS=alpha'bravo \"charlie\"'delta; host=db"))->toBe('DB_PASS=[redacted]; host=db');
+			expect(mcp_redact_log_line('DB_PASS=alpha"unclosed secret tail'))->toBe('DB_PASS=[redacted]');
+			expect(mcp_redact_log_line('password alpha"bravo charlie" host=db'))->toBe('password [redacted] host=db');
+			expect(mcp_redact_log_line("password alpha'unclosed secret tail"))->toBe('password [redacted]');
 
 			// Wholly-quoted and plain unquoted cases remain unchanged.
-			$this->assertSame('DB_PASS="[redacted]"', mcp_redact_log_line('DB_PASS="alpha bravo"'));
-			$this->assertSame('DB_PASS=[redacted]', mcp_redact_log_line('DB_PASS=alpha'));
+			expect(mcp_redact_log_line('DB_PASS="alpha bravo"'))->toBe('DB_PASS="[redacted]"');
+			expect(mcp_redact_log_line('DB_PASS=alpha'))->toBe('DB_PASS=[redacted]');
 
 			// Inline complete, unclosed, and trailing PEM private key markers are redacted.
-			$this->assertSame(
-				'key=[redacted]',
-				mcp_redact_log_line('key=-----BEGIN PRIVATE KEY-----MIIEvQIBADAN-----END PRIVATE KEY-----')
-			);
-			$this->assertSame(
-				'2026-11-26 10:00:00 - ERROR [redacted]',
-				mcp_redact_log_line('2026-11-26 10:00:00 - ERROR -----BEGIN RSA PRIVATE KEY-----')
-			);
-			$this->assertSame(
-				'[redacted]',
-				mcp_redact_log_line('trailingBase64==-----END EC PRIVATE KEY-----')
-			);
+			expect(mcp_redact_log_line('key=-----BEGIN PRIVATE KEY-----MIIEvQIBADAN-----END PRIVATE KEY-----'))->toBe('key=[redacted]');
+			expect(mcp_redact_log_line('2026-11-26 10:00:00 - ERROR -----BEGIN RSA PRIVATE KEY-----'))->toBe('2026-11-26 10:00:00 - ERROR [redacted]');
+			expect(mcp_redact_log_line('trailingBase64==-----END EC PRIVATE KEY-----'))->toBe('[redacted]');
 
 			// Multi-line PEM private key block inside window is redacted completely including body lines.
 			$logFile = $this->tempDir . '/pem.log';
@@ -680,27 +670,27 @@ namespace Tests\Unit {
 			]) . "\n");
 			$GLOBALS['mcp_unit_state']['settings']['path_cactilog'] = $logFile;
 
-			$full     = $this->registry->execute($this->principal(7), 'cacti-get-clog', (object) ['lines' => 20], $this->audit)['result'];
+			$full     = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-get-clog', (object) ['lines' => 20], $this->audit)['result'];
 			$fullText = implode("\n", $full['lines']);
-			$this->assertStringContainsString('before key', $fullText);
-			$this->assertStringContainsString('after key', $fullText);
-			$this->assertStringNotContainsString('BEGIN PRIVATE KEY', $fullText);
-			$this->assertStringNotContainsString('END PRIVATE KEY', $fullText);
-			$this->assertStringNotContainsString('secretBodyOne', $fullText);
-			$this->assertStringNotContainsString('secretBodyTwo', $fullText);
+			expect($fullText)->toContain('before key');
+			expect($fullText)->toContain('after key');
+			expect($fullText)->not->toContain('BEGIN PRIVATE KEY');
+			expect($fullText)->not->toContain('END PRIVATE KEY');
+			expect($fullText)->not->toContain('secretBodyOne');
+			expect($fullText)->not->toContain('secretBodyTwo');
 
 			// Search cannot act as an oracle against PEM body lines.
-			$oracle = $this->registry->execute($this->principal(7), 'cacti-get-clog', (object) ['search' => 'secretBodyOne'], $this->audit)['result'];
-			$this->assertSame(0, $oracle['count']);
+			$oracle = $this->registry->execute(wm_test_core_abilities_test_principal(7), 'cacti-get-clog', (object) ['search' => 'secretBodyOne'], $this->audit)['result'];
+			expect($oracle['count'])->toBe(0);
 
 			// Block whose BEGIN header precedes the maxBytes tail window is still redacted in full.
 			$windowTail = mcp_read_clog_tail($logFile, 20, 'ALL', '', 130);
 			$windowText = implode("\n", $windowTail['lines']);
-			$this->assertTrue($windowTail['truncated']);
-			$this->assertStringContainsString('after key', $windowText);
-			$this->assertStringNotContainsString('secretBodyOne', $windowText);
-			$this->assertStringNotContainsString('secretBodyTwo', $windowText);
-			$this->assertStringNotContainsString('END PRIVATE KEY', $windowText);
+			expect($windowTail['truncated'])->toBeTrue();
+			expect($windowText)->toContain('after key');
+			expect($windowText)->not->toContain('secretBodyOne');
+			expect($windowText)->not->toContain('secretBodyTwo');
+			expect($windowText)->not->toContain('END PRIVATE KEY');
 
 			// Unclosed PEM block (missing END footer) fails closed through EOF, and single-line PEM in file does not leak into following lines.
 			$unclosedLog = $this->tempDir . '/pem_unclosed.log';
@@ -712,9 +702,9 @@ namespace Tests\Unit {
 			]) . "\n");
 			$unclosedRes  = mcp_read_clog_tail($unclosedLog, 10);
 			$unclosedText = implode("\n", $unclosedRes['lines']);
-			$this->assertStringContainsString('INFO inline [redacted]', $unclosedText);
-			$this->assertStringContainsString('INFO ok', $unclosedText);
-			$this->assertStringNotContainsString('unclosedSecretBodyLine999', $unclosedText);
+			expect($unclosedText)->toContain('INFO inline [redacted]');
+			expect($unclosedText)->toContain('INFO ok');
+			expect($unclosedText)->not->toContain('unclosedSecretBodyLine999');
 
 			// UTF-8 byte truncation never splits 2-, 3-, or 4-byte characters and encodes cleanly to JSON.
 			$cases = [
@@ -726,15 +716,15 @@ namespace Tests\Unit {
 
 			foreach ($cases as $utf8Line) {
 				$redacted = mcp_redact_log_line($utf8Line);
-				$this->assertTrue(mb_check_encoding($redacted, 'UTF-8'));
-				$this->assertIsString(json_encode($redacted, JSON_THROW_ON_ERROR));
-				$this->assertStringEndsWith('...', $redacted);
-				$this->assertLessThanOrEqual(MCP_CLOG_MAX_LINE_LENGTH + 3, strlen($redacted));
+				expect(mb_check_encoding($redacted, 'UTF-8'))->toBeTrue();
+				expect(json_encode($redacted, JSON_THROW_ON_ERROR))->toBeString();
+				expect($redacted)->toEndWith('...');
+				expect(strlen($redacted))->toBeLessThanOrEqual(MCP_CLOG_MAX_LINE_LENGTH + 3);
 			}
 
-			$this->assertSame('', mcp_utf8_byte_truncate('abc', 0));
-			$this->assertSame('abc', mcp_utf8_byte_truncate('abc', 10));
-			$this->assertSame('', mcp_utf8_byte_truncate("\x80\x80\x80", 2));
-		}
-	}
+			expect(mcp_utf8_byte_truncate('abc', 0))->toBe('');
+			expect(mcp_utf8_byte_truncate('abc', 10))->toBe('abc');
+			expect(mcp_utf8_byte_truncate("\x80\x80\x80", 2))->toBe('');
+		});
+
 }

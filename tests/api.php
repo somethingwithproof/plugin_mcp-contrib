@@ -21,7 +21,7 @@ function cacti_log($message, $output = false, $facility = '') {
 
 function fixture_registry(bool $permitted = true) : AbilitiesRegistry {
 	$registry = new AbilitiesRegistry();
-	$registry->registerCategory('fixtures', 'Fixtures');
+	$registry->registerCategory('fixtures', 'fixtures');
 	$registry->registerCategory('other', 'Other');
 	$schema = ['type' => 'object', 'properties' => ['id' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100]],
 		'required' => ['id'], 'additionalProperties' => false];
