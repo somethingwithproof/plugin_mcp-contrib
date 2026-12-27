@@ -85,6 +85,21 @@ describe('cacti-get-graph-data', function () : void {
 		];
 	});
 
+	it('compares adjacent windows and does not invent values for an empty series', function () : void {
+		$data = mcp_monitoring_run('cacti-compare-graph-data', ['name' => 'graphs/101', 'hours' => 2, 'endTime' => '2025-11-26T02:00:00Z']);
+		expect($data['series'][0]['change'])->toEqual(0)
+			->and($data['series'][1]['changePercent'])->toBeNull()
+			->and($GLOBALS['mcp_unit_xport_call']['options']['graph_end'])->toBe(1764115200);
+	});
+
+	it('forecasts over gaps with the actual elapsed time and rejects a nonpositive capacity', function () : void {
+		$data = mcp_monitoring_run('cacti-forecast-capacity', ['name' => 'graphs/101', 'capacity' => 100]);
+		expect($data['series'][0]['state'])->toBe('PROJECTED')
+			->and($data['series'][0]['ratePerHour'])->toEqualWithDelta(48, 0.001)
+			->and($data['series'][1]['state'])->toBe('INSUFFICIENT_DATA');
+		expect(fn () => mcp_monitoring_run('cacti-forecast-capacity', ['name' => 'graphs/101', 'capacity' => 0]))->toThrow(AbilitiesError::class);
+	});
+
 	it('summarises each series and leaves gaps out of the numbers', function () : void {
 		$data = mcp_monitoring_run('cacti-get-graph-data', ['name' => 'graphs/101', 'points' => 3]);
 
@@ -495,4 +510,111 @@ describe('cacti-get-problems with thold', function () : void {
 		$GLOBALS['mcp_unit_state']['callbacks']['get_allowed_graphs'] = static fn () => false;
 		expect(fn () => mcp_monitoring_run('cacti-get-problems'))->toThrow(RuntimeException::class, 'Graph query failed');
 	});
+});
+
+describe('monitoring insights', function () : void {
+	beforeEach(function () : void {
+		$device = [
+			'id' => '1', 'status' => '3', 'disabled' => '', 'status_fail_date' => '2026-01-01 12:00:00',
+			'status_rec_date' => '2026-01-01 13:00:00', 'current_errors' => '2', 'polling_time' => '2.1',
+			'total_polls' => '30', 'failed_polls' => '3', 'availability' => '90', 'site_id' => '0', 'poller_id' => '1',
+		];
+		$GLOBALS['mcp_unit_state']['devices'][7] = [$device, ['id' => '2', 'disabled' => 'on'] + $device];
+	});
+
+	it('honors row and realm permissions and reports unavailable incident sources', function () : void {
+		$timeline = mcp_monitoring_run('cacti-get-timeline', ['limit' => 1]);
+		expect($timeline['events'][0]['state'])->toBe('UP')
+			->and($timeline['truncated'])->toBeTrue()
+			->and(array_column($timeline['notChecked'], 'source'))->toBe(['thold', 'servcheck'])
+			->and(mcp_monitoring_run('cacti-diagnose-device', ['name' => 'devices/1'])['finding'])->toBe('POLL_ERRORS');
+		expect(fn () => mcp_monitoring_run('cacti-diagnose-device', ['name' => 'devices/3']))->toThrow(AbilitiesError::class);
+		expect(fn () => mcp_monitoring_run('cacti-get-changes'))->toThrow(AbilitiesError::class);
+		expect(fn () => mcp_monitoring_run('cacti-get-top-interfaces', [], 11))->toThrow(AbilitiesError::class);
+	});
+
+	it('supports hosts and hourly statistics on both schema versions', function () : void {
+		unset($GLOBALS['mcp_unit_state']['devices'][7][0]['current_errors']);
+		expect(mcp_monitoring_run('cacti-diagnose-device', ['name' => 'devices/1'])['currentErrors'])->toBeNull();
+		foreach ([false, true] as $cf) {
+			$GLOBALS['mcp_unit_state']['callbacks']['db_column_exists'] = fn () => $cf;
+			$GLOBALS['mcp_unit_state']['callbacks']['db_fetch_assoc_prepared'] = function ($sql) use ($cf) {
+				if (str_contains($sql, 'FROM data_source_stats_hourly')) {
+					expect(str_contains($sql, 's.cf = 0'))->toBe($cf);
+				}
+
+				return [];
+			};
+			expect(mcp_monitoring_run('cacti-get-top-interfaces')['interfaces'])->toBe([]);
+		}
+	});
+
+	it('returns a cursor even when a page has no gaps and keeps site and collector links separate', function () : void {
+		$page = mcp_monitoring_run('cacti-find-monitoring-gaps', ['limit' => 1]);
+		expect($page)->toBe(['gaps' => [], 'nextDeviceId' => 1])
+			->and(mcp_monitoring_run('cacti-get-topology')['dependencies'][0])->toBe(['device' => 'devices/1', 'poller' => 'pollers/1', 'site' => null])
+			->and(mcp_monitoring_run('cacti-find-monitoring-gaps')['gaps'][0]['device'])->toBe('devices/2');
+	});
+
+	it('flags slow collectors and suppresses a direction belonging to a hidden graph', function () : void {
+		$GLOBALS['mcp_unit_state']['callbacks']['db_fetch_assoc_prepared'] = static function (string $sql) : array {
+			if (str_contains($sql, 'FROM plugin_hooks')) {
+				return [];
+			}
+			if (str_contains($sql, 'FROM poller')) {
+				return [['disabled' => '', 'age' => 500, 'status' => 2, 'last_status' => 1764115200, 'avg_time' => 400, 'max_time' => 500]];
+			}
+			$row = ['host_id' => 1, 'id' => 5, 'speed' => 8000, 'snmp_index' => '2'];
+
+			return [
+				$row + ['local_graph_id' => 102, 'rrd_name' => 'traffic_out', 'average' => 500],
+				$row + ['local_graph_id' => 101, 'rrd_name' => 'traffic_in', 'average' => 100],
+			];
+		};
+		$poller = mcp_monitoring_run('cacti-get-poller-health', ['name' => 'pollers/1']);
+		$interface = mcp_monitoring_run('cacti-get-top-interfaces')['interfaces'][0];
+		expect($poller['averageOverInterval'])->toBeTrue()
+			->and($poller['state'])->toBe('HEARTBEAT')
+			->and($interface['outBps'])->toBeNull()
+			->and($interface['utilizationPercent'])->toEqual(10);
+	});
+
+	it('gates audit and maintenance by plugin realm and returns metadata only', function () : void {
+		$state = &$GLOBALS['mcp_unit_state'];
+		$state['enabled_plugins'] += ['audit' => true, 'maint' => true, 'servcheck' => true];
+		$state['callbacks']['db_fetch_assoc_prepared'] = static fn (string $sql) => match (true) {
+			str_contains($sql, 'FROM plugin_hooks') => [],
+			str_contains($sql, 'FROM plugin_realms') => [['id' => 24, 'file' => 'maint.php, audit.php,servcheck_test.php']],
+			str_contains($sql, 'FROM audit_log') => [['event_time' => 1764115200, 'user_id' => 1, 'action' => 'save', 'target_type' => 'host', 'target_id' => '1', 'operation_outcome' => 'ok', 'payload' => 'omit']],
+			str_contains($sql, 'FROM plugin_servcheck_log') => [['test_id' => 6, 'last_check' => '2026-03-01 00:00:00', 'result' => 'failed']],
+			default => [['id' => 4, 'name' => 'Patch', 'stime' => 1764115200, 'etime' => 1764115500, 'active' => 1, 'mtype' => 2, 'minterval' => 3600]],
+		};
+		expect(fn () => mcp_monitoring_run('cacti-list-maintenance'))->toThrow(AbilitiesError::class);
+		$state['realms'][7][] = 124;
+		expect(mcp_monitoring_run('cacti-get-changes')['changes'][0])->not->toHaveKey('payload')
+			->and(mcp_monitoring_run('cacti-list-maintenance')['windows'][0]['repeatSeconds'])->toBe(3600)
+			->and(mcp_monitoring_run('cacti-get-timeline')['events'][0]['resource'])->toBe('serviceChecks/6');
+	});
+});
+
+it('checks the MCP realm, collector and audit when a REST client requests an insight', function () : void {
+	require_once __DIR__ . '/../../lib/rest_insights.php';
+
+	$state = &$GLOBALS['mcp_unit_state'];
+	$state['settings']['auth_method'] = '1';
+	$state['callbacks']['db_fetch_cell_prepared'] = fn ($sql) => str_contains($sql, 'FROM plugin_realms') ? 30 : false;
+	$GLOBALS['config']['poller_id'] = 1;
+	expect(mcp_rest_insights(7))->toBe([]);
+	$state['realms'][7][] = 130;
+	$tools = mcp_rest_insights(7);
+	expect($tools)->toHaveKey('cacti-get-topology')->not->toHaveKey('cacti-get-clog');
+	$reply = $tools['cacti-get-topology']['run'](new stdClass());
+	expect($reply['result']['dependencies'])->toBe([]);
+	$writes = array_values(array_filter($state['queries'], fn ($q) => ($q['fn'] ?? '') === 'db_execute_prepared'));
+	expect($writes[0]['params'][1])->toBe(0)
+		->and($writes[0]['params'][2])->toBe(7)
+		->and($writes[1]['params'][0])->toBe('succeeded');
+	expect($tools['cacti-get-topology']['run']((object) ['limit' => 101])['status'])->toBe(400);
+	$GLOBALS['config']['poller_id'] = 2;
+	expect(mcp_rest_insights(7))->toBe([]);
 });

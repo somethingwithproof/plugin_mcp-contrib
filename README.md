@@ -40,7 +40,7 @@ and the MCP server in one plugin. Each exposed ability appears as a named tool i
 
 Available today:
 
-- Eleven read-only built-in abilities covering system versions, devices, sites,
+- Twenty-one read-only built-in abilities covering system versions, devices, sites,
   pollers, graph trees, graphs, the data behind a graph, data sources, current
   problems, and a bounded, redacted Cacti log tail.
 - Personal access tokens (`cmcp_pat_...`) as the only credential.
@@ -62,9 +62,31 @@ The design is in the
 [endpoint design spec](docs/superpowers/specs/2026-11-19-mcp-endpoint-design.md),
 and the build sequence is in [docs/plan.md](docs/plan.md).
 
+## Monitoring tools
+
+The MCP realm, tool exposure and each tool's Cacti permissions apply to both
+discovery and execution. A list defaults to 25 results and accepts up to 100.
+
+| Tool | What it reads |
+| --- | --- |
+| `cacti-get-timeline` | Last failure and recovery per device, the newest 201 threshold log candidates and recent service results. Check `notChecked` and `truncated` before ruling out an incident. |
+| `cacti-diagnose-device` | Poll counts, state and errors for a name such as `devices/1`. |
+| `cacti-get-poller-health` | Collector timing, interval pressure and slowest visible devices for `pollers/1`. |
+| `cacti-compare-graph-data` | Two adjacent windows ending at `endTime` (RFC 3339, default now), each `hours` long (default 24). |
+| `cacti-forecast-capacity` | Linear slope over at least three nonempty buckets. Supply a graph name such as `graphs/1` and positive `capacity` in plotted units. Hours start at the last observation. |
+| `cacti-get-changes` | Recent target operations from the audit plugin, excluding payloads. |
+| `cacti-get-top-interfaces` | Hourly `traffic_in` and `traffic_out` data source statistics. The first 1,000 candidate rows are checked for visibility. A missing direction or unknown speed stays null. |
+| `cacti-list-maintenance` | Active and upcoming enabled schedules from maint. |
+| `cacti-find-monitoring-gaps` | Disabled, unpolled or ungraphed devices as seen by the caller. |
+| `cacti-get-topology` | Configured device, collector and site links. |
+
+For coverage and topology, pass `nextDeviceId` as `afterDeviceId` until null.
+An empty coverage page can still have a cursor. The optional core REST adapter
+uses the same checks and records calls with token ID zero in the MCP audit log.
+
 ## Reading REST resources through MCP
 
-The eleven built-in tools work with MCP alone. Enabling the REST plugin adds 23 optional
+The 21 built-in tools use Cacti and installed monitoring plugins. Enabling the REST plugin adds 23 optional
 read-only tools. In **Management > MCP > Abilities**, expose the tools your clients
 need. Connect with an MCP personal token. The token owner needs REST View and the
 Cacti permissions for the resource.

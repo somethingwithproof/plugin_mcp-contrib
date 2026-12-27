@@ -13,6 +13,8 @@ parameters:
 		- lib/integrations.php
 		- lib/mcp_server.php
 		- lib/monitoring.php
+		- lib/insights.php
+		- lib/rest_insights.php
 		- lib/origin.php
 		- lib/providers.php
 		- lib/registry.php

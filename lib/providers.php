@@ -7,6 +7,7 @@ require_once __DIR__ . '/storage.php';
 require_once __DIR__ . '/aip.php';
 require_once __DIR__ . '/capability_guard.php';
 require_once __DIR__ . '/monitoring.php';
+require_once __DIR__ . '/insights.php';
 require_once __DIR__ . '/../setup.php';
 
 /* Ported from the core REST API resources.php devices definition (HOST_* constants). */
@@ -105,6 +106,7 @@ function mcp_registry() : AbilitiesRegistry {
 	$registry->registerCategory('system', 'System');
 	mcp_register_builtins($registry);
 	mcp_register_monitoring($registry);
+	mcp_register_insights($registry);
 	mcp_dispatch_ability_hooks($registry);
 
 	return $registry;

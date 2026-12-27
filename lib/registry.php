@@ -58,6 +58,16 @@ const MCP_BUILTIN_REALMS = [
 	'cacti-get-clog'          => 19,
 	'cacti-get-graph-data'    => 7,
 	'cacti-get-problems'      => 3,
+	'cacti-get-timeline'         => 3,
+	'cacti-diagnose-device'      => 3,
+	'cacti-get-poller-health'    => 15,
+	'cacti-compare-graph-data'   => 7,
+	'cacti-forecast-capacity'    => 7,
+	'cacti-get-changes'          => 15,
+	'cacti-list-maintenance'     => 3,
+	'cacti-get-top-interfaces'   => 3,
+	'cacti-find-monitoring-gaps' => 3,
+	'cacti-get-topology'         => 3,
 ];
 
 /**

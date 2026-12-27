@@ -312,7 +312,7 @@ describe('Integrations', function () {
 			->and($fields['php_version']['value'])->toBe(PHP_VERSION)
 			->and($fields['public_url_configured']['value'])->toBeTrue()
 			->and($fields['schema_tables_present']['value'])->toBeTrue()
-			->and($fields['registered_abilities_count']['value'])->toBe(11);
+			->and($fields['registered_abilities_count']['value'])->toBe(count(MCP_BUILTIN_REALMS));
 
 		$encoded = (string) json_encode($sections);
 		expect($encoded)->not->toContain('cmcp_pat_')
