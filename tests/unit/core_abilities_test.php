@@ -131,11 +131,11 @@ describe('Core Abilities', function () {
 		}
 	});
 
-	it('marks all eleven built-in abilities as read-only, non-destructive, and idempotent', function () use (&$registry) : void {
+	it('marks all twenty-one built-in abilities as read-only, non-destructive, and idempotent', function () use (&$registry) : void {
 		$all = $registry->all();
 		$ids = array_column($all, 'id');
 
-		expect($all)->toHaveCount(11);
+		expect($all)->toHaveCount(21);
 
 		foreach ([
 			'cacti-get-system-info',
@@ -149,6 +149,16 @@ describe('Core Abilities', function () {
 			'cacti-get-clog',
 			'cacti-get-graph-data',
 			'cacti-get-problems',
+			'cacti-get-timeline',
+			'cacti-diagnose-device',
+			'cacti-get-poller-health',
+			'cacti-compare-graph-data',
+			'cacti-forecast-capacity',
+			'cacti-get-changes',
+			'cacti-list-maintenance',
+			'cacti-get-top-interfaces',
+			'cacti-find-monitoring-gaps',
+			'cacti-get-topology',
 		] as $expected) {
 			expect($ids)->toContain($expected);
 		}

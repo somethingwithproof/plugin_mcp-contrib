@@ -127,9 +127,13 @@ function check(string $id, string $name, callable $test) : void {
 }
 
 const BUILTIN_TOOLS = [
+	'cacti-diagnose-device',
 	'cacti-get-device',
+	'cacti-get-poller-health',
 	'cacti-get-problems',
 	'cacti-get-system-info',
+	'cacti-get-timeline',
+	'cacti-get-topology',
 	'cacti-list-data-sources',
 	'cacti-list-devices',
 	'cacti-list-pollers',

@@ -62,7 +62,7 @@ describe('Script Server Stats & Edge Paths', function () {
 		$line = ss_mcp_stats(1764160000);
 
 		expect($line)->toBe(
-			'abilities_total:11 abilities_enabled:9 active_tokens:4 audit_events_24h:27 capability_blocks:3'
+			'abilities_total:21 abilities_enabled:19 active_tokens:4 audit_events_24h:27 capability_blocks:3'
 		)
 			->and($line)->toMatch('/^([a-z0-9_]+:(?:[0-9]+|U))( [a-z0-9_]+:(?:[0-9]+|U))*$/');
 	});
@@ -84,7 +84,7 @@ describe('Script Server Stats & Edge Paths', function () {
 		$line = ss_mcp_stats(1764160000);
 
 		expect($line)->toBe(
-			'abilities_total:11 abilities_enabled:U active_tokens:U audit_events_24h:U capability_blocks:U'
+			'abilities_total:21 abilities_enabled:U active_tokens:U audit_events_24h:U capability_blocks:U'
 		);
 
 		$formatted = mcp_format_script_server_metrics(['abilities_total' => -1, 'active_tokens' => 2]);
@@ -106,7 +106,7 @@ describe('Script Server Stats & Edge Paths', function () {
 		$line = ss_mcp_stats(1764160000);
 
 		expect($line)->toBe(
-			'abilities_total:11 abilities_enabled:11 active_tokens:U audit_events_24h:U capability_blocks:U'
+			'abilities_total:21 abilities_enabled:21 active_tokens:U audit_events_24h:U capability_blocks:U'
 		);
 
 		// Run a temporary isolated copy outside any Cacti tree so fallback behavior
